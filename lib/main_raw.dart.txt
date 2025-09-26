@@ -1,0 +1,162 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'dart:async';
+import 'pages/device_details_page.dart'; // Import file baru
+
+void main() => runApp(const MyApp());
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return const MaterialApp(
+      title: 'BLE Scanner',
+      home: BleScannerPage(),
+    );
+  }
+}
+
+class BleScannerPage extends StatefulWidget {
+  const BleScannerPage({super.key});
+  @override
+  State<BleScannerPage> createState() => _BleScannerPageState();
+}
+
+class _BleScannerPageState extends State<BleScannerPage> {
+  final FlutterReactiveBle _ble = FlutterReactiveBle();
+  final String targetMacAddress = "FD:2B:02:FD:3F:09"; // Target MAC Address
+  bool _isScanning = false;
+  StreamSubscription? _scanSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkPermissions();
+  }
+
+  Future<void> _checkPermissions() async {
+    // Check and request permissions
+    final bluetoothScanPermission = await Permission.bluetoothScan.request();
+    final bluetoothConnectPermission = await Permission.bluetoothConnect.request();
+    final locationPermission = await Permission.locationWhenInUse.request();
+
+    if (!bluetoothScanPermission.isGranted ||
+        !bluetoothConnectPermission.isGranted ||
+        !locationPermission.isGranted) {
+      _showPermissionErrorDialog();
+    }
+  }
+
+  void _startScan() {
+    setState(() {
+      _isScanning = true;
+    });
+
+    _scanSubscription = _ble.scanForDevices(withServices: []).listen((device) {
+      print("Device found: ${device.name} (${device.id}), RSSI: ${device.rssi}");
+      if (device.id == targetMacAddress && device.rssi >= -90) {
+        _stopScan();
+        _showAlert(device.id);
+      }
+    }, onDone: () {
+      print("Scanning completed.");
+      setState(() {
+        _isScanning = false;
+      });
+    }, onError: (err) {
+      print("Scan Error: $err");
+      _stopScan();
+    });
+  }
+
+  void _stopScan() {
+    _scanSubscription?.cancel();
+    setState(() {
+      _isScanning = false;
+    });
+  }
+
+  void _showAlert(String macAddress) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Device Found!"),
+        content: Text("MAC Address: $macAddress"),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              _navigateToDetailsPage(macAddress);
+            },
+            child: const Text("OK"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _navigateToDetailsPage(String macAddress) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => DeviceDetailsPage(macAddress: macAddress),
+      ),
+    );
+  }
+
+  void _showPermissionErrorDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Permission Error"),
+        content: const Text("Bluetooth and Location permissions are required to scan for BLE devices."),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text("OK"),
+          )
+        ],
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _scanSubscription?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text("BLE Scanner")),
+      body: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (_isScanning)
+              const Text("Scanning for BLE devices...", style: TextStyle(fontSize: 16))
+            else
+              const Text("Press Start to scan.", style: TextStyle(fontSize: 16)),
+            const SizedBox(height: 20),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                ElevatedButton(
+                  onPressed: _isScanning ? null : _startScan,
+                  child: const Text("Start Scan"),
+                ),
+                const SizedBox(width: 20),
+                ElevatedButton(
+                  onPressed: _isScanning ? _stopScan : null,
+                  child: const Text("Stop Scan"),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
